@@ -121,7 +121,7 @@ jobs:
         run: python analyze-test-result.py
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
-          VISION_API_BASE: ${{ vars.VISION_API_BASE || 'http://100.113.111.18:9000/v1' }}
+          VISION_API_BASE: ${{ vars.VISION_API_BASE || 'http://100.113.111.18:3000/v1' }}
           VISION_API_KEY: ${{ secrets.VISION_API_KEY }}
           VISION_MODEL: subq-savant-1.4-free
           VISION_FALLBACK_MODEL: mimo-v2.6-flash

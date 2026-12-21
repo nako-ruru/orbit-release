@@ -12,7 +12,7 @@ import uuid
 
 import requests
 
-DEFAULT_API_BASE = "http://100.113.111.18:9000/v1"
+DEFAULT_API_BASE = "http://100.113.111.18:3000/v1"
 DEFAULT_MODEL = "subq-savant-1.4-free"
 DEFAULT_FALLBACK_MODEL = "mimo-v2.6-flash"
 DEFAULT_TIMEOUT = 60
