@@ -3,6 +3,7 @@ import os
 import platform
 import subprocess
 import sys
+import time
 import urllib.request
 import psutil
 
@@ -110,6 +111,48 @@ def take_screenshot(name):
         return False
 
 
+def dismiss_macos_permission_prompt(attempts=3):
+    """Dismiss the macOS local-network permission alert before taking the screenshot."""
+    if platform.system() != "Darwin":
+        return
+    script = r'''
+tell application "System Events"
+    repeat with p in (every process whose visible is true)
+        try
+            set pname to name of p
+            repeat with w in windows of p
+                try
+                    if exists (button "Allow" of w) then
+                        click button "Allow" of w
+                        return "clicked Allow in " & pname
+                    end if
+                end try
+            end repeat
+        end try
+    end repeat
+end tell
+return "no Allow button clicked"
+'''
+    for attempt in range(1, attempts + 1):
+        try:
+            res = subprocess.run(
+                ["osascript", "-e", script],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            print(
+                f"macOS permission prompt dismissal attempt {attempt}: "
+                f"stdout={res.stdout.strip()!r} stderr={res.stderr.strip()!r}"
+            )
+            if "clicked Allow" in res.stdout:
+                time.sleep(1)
+                return
+        except Exception as e:
+            print(f"macOS permission prompt dismissal attempt {attempt} failed: {e}", file=sys.stderr)
+        time.sleep(1)
+
+
 def upload_to_webdav(local_file, remote_filename):
     """通过 WebDAV PUT 协议上传文件"""
     target_url = f"{WEBDAV_BASE_URL}/{remote_filename}"
@@ -184,6 +227,8 @@ if __name__ == "__main__":
     local_tmp_file = "tmp_screenshot.png"
 
     # 执行截图
+    if sys_os == "darwin":
+        dismiss_macos_permission_prompt()
     if not take_screenshot(local_tmp_file):
         print("❌ 截图失败，终止测试结果校验", file=sys.stderr)
         sys.exit(1)
