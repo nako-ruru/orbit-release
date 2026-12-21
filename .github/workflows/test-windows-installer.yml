@@ -1,0 +1,89 @@
+name: Test Windows Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      installer_url:
+        description: "Installer URL (.msi or .exe)"
+        required: false
+        default: "https://github.com/LizardByte/Sunshine/releases/download/v2026.914.233613/Sunshine-Windows-AMD64-installer.msi"
+      installer_args:
+        description: "Installer arguments (MSI default: /qn /norestart; EXE default: /S)"
+        required: false
+        default: "/qn /norestart"
+
+jobs:
+  test-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Show runner info
+        shell: pwsh
+        run: |
+          Write-Host "Computer: $env:COMPUTERNAME"
+          Write-Host "OS: $((Get-CimInstance Win32_OperatingSystem).Caption)"
+          Write-Host "ImageOS: $env:ImageOS ImageVersion: $env:ImageVersion"
+          whoami
+          $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          Write-Host "IsAdmin: $isAdmin"
+
+      - name: Download installer
+        shell: pwsh
+        run: |
+          $url = "${{ inputs.installer_url }}"
+          $fileName = [System.IO.Path]::GetFileName(([Uri]$url).AbsolutePath)
+          $out = Join-Path $env:RUNNER_TEMP $fileName
+          Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
+          Get-Item $out | Select-Object FullName,Length,LastWriteTime | Format-List
+          Get-FileHash $out -Algorithm SHA256 | Format-List
+          "INSTALLER_PATH=$out" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run installer
+        shell: pwsh
+        run: |
+          $installer = $env:INSTALLER_PATH
+          $ext = [System.IO.Path]::GetExtension($installer).ToLowerInvariant()
+          $argLine = "${{ inputs.installer_args }}"
+          $start = Get-Date
+          if ($ext -eq '.msi') {
+            if ([string]::IsNullOrWhiteSpace($argLine)) { $argLine = '/qn /norestart' }
+            Write-Host "Running: msiexec.exe /i `"$installer`" $argLine"
+            $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList "/i `"$installer`" $argLine" -PassThru -Wait
+          } else {
+            if ([string]::IsNullOrWhiteSpace($argLine)) { $argLine = '/S' }
+            Write-Host "Running: $installer $argLine"
+            $p = Start-Process -FilePath $installer -ArgumentList $argLine -PassThru -Wait
+          }
+          $code = $p.ExitCode
+          Write-Host ("ExitCode={0} (0x{1:X8}) elapsed={2}" -f $code, $code, ((Get-Date) - $start))
+          Start-Sleep -Seconds 2
+
+          Write-Host "--- Install dirs ---"
+          $found = $false
+          foreach ($dir in @('C:\Program Files\Sunshine', 'C:\Program Files\Apollo')) {
+            if (Test-Path $dir) {
+              Write-Host "== $dir"
+              Get-ChildItem $dir | Select-Object Name,Length,LastWriteTime | Format-Table -AutoSize
+              if (Test-Path (Join-Path $dir 'sunshine.exe')) { $found = $true }
+            } else {
+              Write-Host "== $dir not found"
+            }
+          }
+
+          Write-Host "--- Recent Application event logs ---"
+          try {
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$start} -ErrorAction Stop |
+              Where-Object { $_.ProviderName -match 'Application Error|Windows Error Reporting|Application Hang' -or $_.Message -match 'Apollo|Sunshine|msiexec' } |
+              Select-Object -First 20 TimeCreated,ProviderName,Id,LevelDisplayName,Message | Format-List
+          } catch {
+            Write-Host "No matching Application event logs: $_"
+          }
+
+          if ($code -ne 0 -and $code -ne 3010) { exit 1 }
+          if (-not $found) {
+            Write-Host "sunshine.exe not found under Sunshine/Apollo install dirs"
+            exit 1
+          }
