@@ -1,9 +1,12 @@
+import json
 import os
 import platform
 import subprocess
 import sys
 import urllib.request
 import psutil
+
+from verify_screenshot import verify_connection_code
 
 # === 配置区 ===
 WEBDAV_BASE_URL = "http://100.113.111.18:20002/opt/orbit-test/assets"
@@ -129,13 +132,16 @@ def upload_to_webdav(local_file, remote_filename):
                 print("========================================")
                 print(f"🎉 结果上传成功！")
                 print("========================================")
+                return True
             else:
                 print(
                     f"上传响应异常，状态码: {response.status}",
                     file=sys.stderr,
                 )
+                return False
     except Exception as e:
         print(f"WebDAV 上传失败: {e}", file=sys.stderr)
+        return False
 
 
 def dump_orbit_runtime_logs():
@@ -177,10 +183,49 @@ if __name__ == "__main__":
     remote_filename = f"{RELEASE_TAG}-{sys_os}-{arch}.png"
     local_tmp_file = "tmp_screenshot.png"
 
-    # 执行截图并上传
-    if take_screenshot(local_tmp_file):
-        upload_to_webdav(local_tmp_file, remote_filename)
+    # 执行截图
+    if not take_screenshot(local_tmp_file):
+        print("❌ 截图失败，终止测试结果校验", file=sys.stderr)
+        sys.exit(1)
 
-        # 清理本地临时文件
-        if os.path.exists(local_tmp_file):
-            os.remove(local_tmp_file)
+    # 截图后自动校验：必须由视觉模型从 Orbit UI 的 My Devices 卡片读到连接码
+    try:
+        verification = verify_connection_code(local_tmp_file)
+    except Exception as e:
+        verification = {
+            "ok": False,
+            "status": "verification_error",
+            "code": None,
+            "error": str(e),
+            "attempts": [],
+        }
+
+    if verification.get("ok"):
+        print(
+            f"✅ UI 截图校验通过：连接码={verification.get('code')} "
+            f"model={verification.get('model')}"
+        )
+    else:
+        print(
+            f"❌ UI 截图校验失败：status={verification.get('status')} "
+            f"error={verification.get('error') or verification.get('code')}",
+            file=sys.stderr,
+        )
+    print(
+        "视觉校验详情: "
+        + json.dumps(verification, ensure_ascii=False, default=str),
+        file=sys.stderr if not verification.get("ok") else sys.stdout,
+    )
+
+    # 无论校验是否通过都上传截图，便于排查失败现场
+    upload_ok = upload_to_webdav(local_tmp_file, remote_filename)
+
+    # 清理本地临时文件
+    if os.path.exists(local_tmp_file):
+        os.remove(local_tmp_file)
+
+    if not verification.get("ok"):
+        sys.exit(1)
+    if not upload_ok:
+        print("❌ 截图上传 WebDAV 失败，终止流程", file=sys.stderr)
+        sys.exit(1)

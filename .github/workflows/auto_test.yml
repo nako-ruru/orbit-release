@@ -120,7 +120,11 @@ jobs:
       - name: 4. 分析测试结果
         run: python analyze-test-result.py
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          VISION_API_BASE: ${{ vars.VISION_API_BASE || 'http://100.113.111.18:9000/v1' }}
+          VISION_API_KEY: ${{ secrets.VISION_API_KEY }}
+          VISION_MODEL: subq-savant-1.4-free
+          VISION_FALLBACK_MODEL: mimo-v2.6-flash
 
   # ====================================================
   # 测试收尾与状态同步
@@ -145,8 +149,8 @@ jobs:
   # 人工审核卡点步骤 (暂停等待在 UI 点击 Approve/Reject)
   # ====================================================
   manual-approval:
-    needs: [finalize-verification]
-    if: needs.finalize-verification.result == 'success'
+    needs: [initializer, automation-test, finalize-verification]
+    if: needs.automation-test.result == 'success' && needs.finalize-verification.result == 'success'
     name: ⏸️ 人工审核卡点 (点击 Review Deployments 审批)
     runs-on: ubuntu-latest
     environment: manual-approval
