@@ -57,7 +57,7 @@ jobs:
         run: |
           OS_LIST=()
           if [ "${{ inputs.run_ubuntu }}" == "true" ]; then OS_LIST+=("\"ubuntu-latest\""); fi
-          if [ "${{ inputs.run_windows }}" == "true" ]; then OS_LIST+=("\"windows-latest\""); fi
+          if [ "${{ inputs.run_windows }}" == "true" ]; then OS_LIST+=("\"windows-2022\""); fi
           # 替换掉失效的 macos-13，改用 macos-latest (Rosetta 自动兼容 x86，不卡顿)
           if [ "${{ inputs.run_macos_x86 }}" == "true" ]; then OS_LIST+=("\"macos-latest\""); fi
           if [ "${{ inputs.run_macos_arm }}" == "true" ]; then OS_LIST+=("\"macos-14\""); fi
@@ -113,7 +113,7 @@ jobs:
           authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
 
       - name: (仅Windows) 清理 Tailscale GUI 弹窗
-        if: matrix.os == 'windows-latest'
+        if: matrix.os == 'windows-2022'
         run: taskkill /f /im tailscale-ipn.exe || exit 0
         shell: cmd
 
