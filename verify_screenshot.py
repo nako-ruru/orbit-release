@@ -210,8 +210,8 @@ def verify_connection_code(image_path):
         )
         attempts.append(result)
         if result.get("ok"):
-            result["attempts"] = attempts
-            return result
+            # 不要原地写 result["attempts"]，否则 attempts 中含 result 自身会形成循环引用
+            return {**result, "attempts": attempts}
         print(
             f"↪️ 模型 {model} 未通过校验 (status={result.get('status')})，尝试列表中的下一个模型",
             file=sys.stderr,
