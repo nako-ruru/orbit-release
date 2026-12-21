@@ -13,8 +13,7 @@ import uuid
 import requests
 
 DEFAULT_API_BASE = "http://100.113.111.18:3000/v1"
-DEFAULT_MODEL = "subq-savant-1.4-free"
-DEFAULT_FALLBACK_MODEL = "mimo-v2.6-flash"
+DEFAULT_MODELS = ("subq-savant-1.4-free", "mimo-v2.6-flash")
 DEFAULT_TIMEOUT = 60
 DEFAULT_MAX_ATTEMPTS = 3
 
@@ -174,14 +173,26 @@ def verify_connection_code(image_path):
     if not api_key:
         raise RuntimeError("VISION_API_KEY is not configured")
 
-    primary_model = os.environ.get("VISION_MODEL", "").strip() or DEFAULT_MODEL
-    fallback_model = (
-        os.environ.get("VISION_FALLBACK_MODEL", "").strip()
-        or DEFAULT_FALLBACK_MODEL
-    )
-    models = [primary_model]
-    if fallback_model and fallback_model != primary_model:
-        models.append(fallback_model)
+    models_raw = os.environ.get("VISION_MODELS", "").strip()
+    if models_raw:
+        if models_raw.startswith("["):
+            try:
+                raw_models = json.loads(models_raw)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(f"invalid VISION_MODELS JSON list: {exc}") from exc
+            if not isinstance(raw_models, list):
+                raise RuntimeError("VISION_MODELS JSON value must be a list")
+            models = [str(model).strip() for model in raw_models if str(model).strip()]
+        else:
+            models = [model.strip() for model in models_raw.split(",") if model.strip()]
+    else:
+        models = list(DEFAULT_MODELS)
+
+    # 去重并保持顺序
+    seen = set()
+    models = [model for model in models if not (model in seen or seen.add(model))]
+    if not models:
+        raise RuntimeError("VISION_MODELS is empty")
 
     timeout = _env_int("VISION_TIMEOUT", DEFAULT_TIMEOUT)
     max_attempts = _env_int("VISION_MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS)
@@ -198,25 +209,27 @@ def verify_connection_code(image_path):
             api_base, api_key, model, image_data_uri, session_id, timeout, max_attempts
         )
         attempts.append(result)
-        if result["status"] == "verified":
+        if result.get("ok"):
             result["attempts"] = attempts
             return result
-        if result["status"] == "no_code_in_ui":
-            result["attempts"] = attempts
-            return result
-        # model_error / 空响应 / 非法 JSON 才切换到兜底模型重试
         print(
-            f"↪️ 主视觉模型 {model} 处理失败，尝试下一个模型（如图片处理不可用则使用兜底模型）",
+            f"↪️ 模型 {model} 未通过校验 (status={result.get('status')})，尝试列表中的下一个模型",
             file=sys.stderr,
         )
 
     last = attempts[-1] if attempts else {}
+    final_status = (
+        "no_code_in_ui"
+        if any(a.get("status") == "no_code_in_ui" for a in attempts)
+        else last.get("status", "model_error")
+    )
     return {
         "ok": False,
-        "status": last.get("status", "model_error"),
+        "status": final_status,
         "code": None,
         "error": last.get("error") or "all vision models failed",
         "attempts": attempts,
+        "models": list(models),
     }
 
 
