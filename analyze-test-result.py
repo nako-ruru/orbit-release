@@ -153,6 +153,39 @@ return "no Allow button clicked"
         time.sleep(1)
 
 
+def minimize_windows_blocking_windows():
+    """Minimize console windows (e.g. HostedComputeAgent) that can cover the Orbit UI."""
+    if platform.system() != "Windows":
+        return
+    script = r'''
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class Win32ShowWindow {
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+}
+"@
+Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object {
+    $title = $_.MainWindowTitle
+    if ($title -match 'HostedComputeAgent|hosted-compute-agent' -or $_.ProcessName -match 'hosted-compute-agent|cmd|powershell|pwsh|conhost') {
+        [Win32ShowWindow]::ShowWindow($_.MainWindowHandle, 6) | Out-Null
+        Write-Output ("minimized: " + $_.ProcessName + " " + $title)
+    }
+}
+'''
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        print(f"Windows window minimize: stdout={res.stdout.strip()!r} stderr={res.stderr.strip()!r}")
+    except Exception as e:
+        print(f"Windows window minimize failed: {e}", file=sys.stderr)
+
+
 def upload_to_webdav(local_file, remote_filename):
     """通过 WebDAV PUT 协议上传文件"""
     target_url = f"{WEBDAV_BASE_URL}/{remote_filename}"
@@ -229,6 +262,8 @@ if __name__ == "__main__":
     # 执行截图
     if sys_os == "darwin":
         dismiss_macos_permission_prompt()
+    elif sys_os == "windows":
+        minimize_windows_blocking_windows()
     if not take_screenshot(local_tmp_file):
         print("❌ 截图失败，终止测试结果校验", file=sys.stderr)
         sys.exit(1)
