@@ -20,6 +20,7 @@ DEFAULT_MAX_ATTEMPTS = 3
 PROMPT = (
     'Look at this screenshot of the Orbit remote desktop app.\n'
     'Read the 9-digit DEVICE ID ONLY if it is visibly displayed in the "My Devices" card of the Orbit app UI.\n'
+    'An OS permission dialog may overlap part of the app window; if the 9 DEVICE ID digits are still visibly readable, report them.\n'
     'Ignore ALL text and numbers in terminals, logs, browsers, notifications, filenames or background windows.\n'
     'If the My Devices card shows a placeholder like "--- --- ---", loading text, blank area, or the Orbit UI is not visible, return {"code":null}.\n'
     'Return ONLY JSON, no markdown: {"code":"NNN NNN NNN"} or {"code":null}.'
@@ -147,7 +148,13 @@ def _call_with_retries(api_base, api_key, model, image_data_uri, session_id, tim
                 api_base, api_key, model, image_data_uri, session_id, timeout
             )
             result["attempt"] = attempt
-            return result
+            if result.get("status") != "no_code_in_ui" or attempt >= max_attempts:
+                return result
+            print(
+                f"↪️ 视觉模型未读到连接码 model={model} attempt={attempt}/{max_attempts}，重试",
+                file=sys.stderr,
+            )
+            time.sleep(min(2 * attempt, 5))
         except Exception as exc:  # noqa: BLE001 - 视觉模型异常需要兜底/重试
             last_error = str(exc)
             print(
