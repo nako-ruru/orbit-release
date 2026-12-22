@@ -60,7 +60,7 @@ jobs:
           if [ "${{ inputs.run_windows }}" == "true" ]; then OS_LIST+=("\"windows-2022\""); fi
           # 替换掉失效的 macos-13，改用 macos-latest (Rosetta 自动兼容 x86，不卡顿)
           if [ "${{ inputs.run_macos_x86 }}" == "true" ]; then OS_LIST+=("\"macos-15-intel\""); fi
-          if [ "${{ inputs.run_macos_arm }}" == "true" ]; then OS_LIST+=("\"macos-14\""); fi
+          if [ "${{ inputs.run_macos_arm }}" == "true" ]; then OS_LIST+=("\"macos-15\""); fi
 
           if [ ${#OS_LIST[@]} -eq 0 ]; then
             echo "has_jobs=false" >> $GITHUB_OUTPUT
